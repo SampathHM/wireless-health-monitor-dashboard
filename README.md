@@ -4,7 +4,7 @@ An ESP32 based wireless health monitor prototype for heart rate, blood oxygen sa
 
 **Live dashboard:** https://sampathhm.github.io/wireless-health-monitor-dashboard/
 
-![System architecture](images/architecture.png)
+<img src="images/architecture.png" width="760" alt="System architecture">
 
 > Educational prototype only. This is not a medical device and must not be used for diagnosis or emergency decisions.
 
@@ -22,9 +22,9 @@ An ESP32 based wireless health monitor prototype for heart rate, blood oxygen sa
 
 ## Prototype
 
-![Complete prototype](images/prototype-full.jpg)
+<img src="images/prototype-full.jpg" width="520" alt="Complete prototype">
 
-![Working measurement](images/prototype-working.jpg)
+<img src="images/prototype-working.jpg" width="520" alt="Working measurement">
 
 ## Mobile dashboard
 
@@ -57,7 +57,7 @@ Fall alert state:
 
 All I2C modules share one bus at 100 kHz and are powered from 3V3 with common ground.
 
-![Wiring diagram](images/wiring-diagram.png)
+<img src="images/wiring-diagram.png" width="700" alt="Wiring diagram">
 
 ## Repository structure
 
@@ -151,15 +151,15 @@ The default HiveMQ public test broker has no privacy protection. Use a private b
 - Fall simulation: 3 of 3 detected, 0 false falls during walking, sitting, standing and turning
 - Power: 5.14 V, 0.16 A, 0.842 W instantaneous, 0.070 Wh and 13 mAh in 5 minutes 6 seconds
 
-![Power measurement](images/power-testing.jpg)
+<img src="images/power-testing.jpg" width="520" alt="Power measurement">
 
 ## Development story
 
 The project started from an analog pulse sensor test, then moved to ESP32 digital sensing, integrated OLED display, local WiFi dashboard, MQTT remote dashboard, LED and buzzer alerts, and finally averaged heart rate and SpO2 display. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-![Analog pulse sensor setup](images/analog-setup.jpg)
+<img src="images/analog-setup.jpg" width="520" alt="Analog pulse sensor setup">
 
-![Analog pulse signal](images/analog-plotter.png)
+<img src="images/analog-plotter.png" width="620" alt="Analog pulse signal">
 
 ## Future work
 

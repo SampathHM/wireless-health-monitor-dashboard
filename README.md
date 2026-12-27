@@ -151,6 +151,8 @@ The default HiveMQ public test broker has no privacy protection. Use a private b
 - Fall simulation: 3 of 3 detected, 0 false falls during walking, sitting, standing and turning
 - Power: 5.14 V, 0.16 A, 0.842 W instantaneous, 0.070 Wh and 13 mAh in 5 minutes 6 seconds
 
+Full measurement details are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
+
 <img src="images/power-testing.jpg" width="520" alt="Power measurement">
 
 ## Development story

@@ -1,123 +1,547 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wireless Health Monitor, MQTT</title>
-<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-<style>
-  body{font-family:Arial,sans-serif;background:#101418;color:#e8eef2;margin:0;padding:20px}
-  h1{font-size:22px;margin:0 0 6px}
-  #status{color:#9fb3c8;margin-bottom:14px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-  .card{background:#1b222a;border-radius:12px;padding:16px}
-  .label{color:#9fb3c8;font-size:13px;text-transform:uppercase}
-  .value{font-size:34px;font-weight:bold;margin-top:6px}
-  .unit{font-size:15px;color:#9fb3c8}
-  #fall{display:none;background:#b00020;color:white;padding:16px;border-radius:12px;font-size:24px;font-weight:bold;margin-bottom:12px}
-  canvas{background:#1b222a;border-radius:12px;width:100%;height:180px;margin-top:12px}
-  small{color:#9fb3c8}
-</style>
-</head>
-<body>
-<h1>Wireless Health Monitor</h1>
-<div id="status">Connecting to MQTT broker...</div>
-<div id="fall">FALL DETECTED, check the person</div>
-<div class="grid">
-  <div class="card"><div class="label">Heart rate</div><div class="value"><span id="hr">--</span> <span class="unit">bpm</span></div></div>
-  <div class="card"><div class="label">SpO2</div><div class="value"><span id="spo2">--</span> <span class="unit">%</span></div></div>
-  <div class="card"><div class="label">Skin temp</div><div class="value"><span id="skin">--</span> <span class="unit">C</span></div></div>
-  <div class="card"><div class="label">Room temp</div><div class="value"><span id="room">--</span> <span class="unit">C</span></div></div>
-  <div class="card"><div class="label">Acceleration</div><div class="value"><span id="accel">--</span> <span class="unit">g</span></div></div>
-  <div class="card"><div class="label">Finger</div><div class="value" id="finger">--</div></div>
-</div>
-<canvas id="chart" width="900" height="180"></canvas>
-<p><small>MQTT dashboard. Heart rate history, last 120 seconds. Educational prototype, not a medical device.</small></p>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Wireless Health Monitor</title>
+    <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js" integrity="sha384-u4uqeACkFcoKl57rBQJHVGDd1pqhW4w8X3WjTu1ZksPdxoLqdt34jpoNkJisE25W" crossorigin="anonymous"></script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #e9eff3;
+        --surface: #ffffff;
+        --surface-2: #f2f6f8;
+        --ink: #12222d;
+        --muted: #5b7182;
+        --line: #d5e0e7;
+        --teal: #0c7a84;
+        --teal-soft: #e0f0f1;
+        --green: #178a50;
+        --green-soft: #e2f3e9;
+        --amber: #b26a00;
+        --amber-soft: #fdf0da;
+        --red: #c1121f;
+        --red-strong: #a50d1a;
+        --red-soft: #fde8ea;
+        --shadow: 0 1px 2px rgb(18 34 45 / 0.06), 0 8px 24px -18px rgb(18 34 45 / 0.35);
+        --radius: 18px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b141b;
+          --surface: #15222c;
+          --surface-2: #1a2a36;
+          --ink: #e8f1f6;
+          --muted: #93aabb;
+          --line: #263945;
+          --teal: #3fb8c4;
+          --teal-soft: #123038;
+          --green: #4cc38a;
+          --green-soft: #12301f;
+          --amber: #f0b04a;
+          --amber-soft: #38280c;
+          --red: #ff6b74;
+          --red-strong: #d92332;
+          --red-soft: #3a1218;
+          --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -18px rgb(0 0 0 / 0.8);
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      button { min-height: 2.25rem; font: inherit; }
 
-<script>
-// Must match DEVICE_ID in the ESP32 config.h file.
-const DEVICE_ID = "sujeewa-health-7f3a";
-const BROKER_URL = "wss://broker.hivemq.com:8884/mqtt";
-const TOPIC_DATA = "healthmonitor/" + DEVICE_ID + "/data";
-const TOPIC_FALL = "healthmonitor/" + DEVICE_ID + "/fall";
-const TOPIC_STATUS = "healthmonitor/" + DEVICE_ID + "/status";
+      /* ---------- App view ---------- */
+      .app { max-width: 880px; margin: 0 auto; padding: 18px 16px 28px; }
 
-const statusEl = document.getElementById("status");
-const client = mqtt.connect(BROKER_URL, {
-  clientId: "health-dashboard-" + Math.random().toString(16).slice(2, 10),
-  clean: true,
-  reconnectPeriod: 3000
-});
+      .page-head { margin: 4px 2px 14px; }
+      .page-head h1 { margin: 0; font-size: clamp(26px, 6vw, 36px); line-height: 1.12; letter-spacing: -0.02em; }
+      .page-head p { margin: 6px 0 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+      .status-bar {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        padding: 12px 16px;
+      }
+      .status-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px; }
+      .dot {
+        width: 12px; height: 12px; border-radius: 50%; flex: none;
+        background: var(--amber);
+      }
+      .dot.pulsing { animation: pulse-dot 1.1s ease-in-out infinite; }
+      .dot.live { background: var(--green); }
+      .dot.down { background: var(--red); }
+      @keyframes pulse-dot {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.45; transform: scale(0.82); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .dot.pulsing, .pulse-heart.beating, .fall-banner { animation: none; }
+      }
+      #status-text { font-weight: 600; font-size: 15px; line-height: 1.35; }
+      .status-meta { color: var(--muted); font-size: 13px; line-height: 1.45; }
+      .status-meta b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+      .device-chip {
+        font-size: 12.5px; font-weight: 600; padding: 5px 10px; border-radius: 999px;
+        background: var(--surface-2); color: var(--muted); border: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      .device-chip.online { background: var(--green-soft); color: var(--green); border-color: transparent; }
+      .device-chip.offline { background: var(--red-soft); color: var(--red); border-color: transparent; }
 
-const hrHistory = [];
+      .fall-banner {
+        display: none; margin-top: 14px;
+        background: var(--red-strong); color: #fff;
+        border-radius: var(--radius); padding: 18px 20px;
+        box-shadow: 0 14px 34px -16px rgb(165 13 26 / 0.75);
+        animation: fall-flash 1s ease-in-out infinite;
+      }
+      .fall-banner.show { display: block; }
+      @keyframes fall-flash {
+        0%, 100% { filter: brightness(1); }
+        50% { filter: brightness(1.22); }
+      }
+      .fall-banner .fall-title { font-size: 26px; font-weight: 800; letter-spacing: 0.01em; line-height: 1.15; }
+      .fall-banner .fall-sub { font-size: 15px; opacity: 0.92; margin-top: 4px; }
 
-function drawChart() {
-  const canvas = document.getElementById("chart");
-  const ctx = canvas.getContext("2d");
-  const w = canvas.width, h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
-  ctx.strokeStyle = "#2b3644";
-  ctx.beginPath();
-  for (let i = 1; i < 4; i++) {
-    ctx.moveTo(0, h * i / 4);
-    ctx.lineTo(w, h * i / 4);
-  }
-  ctx.stroke();
-  const values = hrHistory.filter(v => v > 0);
-  if (values.length < 2) return;
-  const min = Math.min(...values, 50);
-  const max = Math.max(...values, 110);
-  ctx.strokeStyle = "#4cc38a";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  hrHistory.forEach((v, i) => {
-    if (v <= 0) return;
-    const x = i / 119 * w;
-    const y = h - (v - min) / (max - min) * (h - 20) - 10;
-    if (i === 0 || hrHistory[i - 1] <= 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-  ctx.fillStyle = "#9fb3c8";
-  ctx.font = "14px Arial";
-  ctx.fillText("HR bpm, min " + min + ", max " + max, 12, 20);
-}
+      .hero {
+        margin-top: 14px; background: var(--surface); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        padding: 20px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+      }
+      .hero-reading { flex: 1 1 200px; min-width: 0; }
+      .label {
+        font-size: 12.5px; font-weight: 700; letter-spacing: 0.09em;
+        text-transform: uppercase; color: var(--muted);
+      }
+      .hero-value {
+        font-size: clamp(56px, 16vw, 84px); font-weight: 750; line-height: 1.02;
+        font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+      }
+      .hero-value .unit { font-size: 0.32em; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+      .hero-note { color: var(--muted); font-size: 14px; margin-top: 2px; }
+      .pulse-heart {
+        width: 54px; height: 54px; flex: none; color: var(--red);
+        display: grid; place-items: center;
+        background: var(--red-soft); border-radius: 50%;
+      }
+      .pulse-heart svg { width: 30px; height: 30px; fill: currentColor; }
+      .pulse-heart.beating svg { animation: beat 0.86s ease-in-out infinite; transform-origin: center; }
+      @keyframes beat {
+        0%, 100% { transform: scale(1); }
+        18% { transform: scale(1.18); }
+        36% { transform: scale(1); }
+        52% { transform: scale(1.1); }
+        70% { transform: scale(1); }
+      }
 
-client.on("connect", () => {
-  statusEl.textContent = "Connected to MQTT broker, waiting for device data...";
-  client.subscribe([TOPIC_DATA, TOPIC_FALL, TOPIC_STATUS]);
-});
-client.on("reconnect", () => statusEl.textContent = "Reconnecting to MQTT broker...");
-client.on("error", err => statusEl.textContent = "MQTT error: " + err.message);
+      .grid {
+        margin-top: 14px; display: grid; gap: 12px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      @media (min-width: 680px) {
+        .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      }
+      .card {
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px;
+        min-width: 0;
+      }
+      .card .value {
+        font-size: 38px; font-weight: 720; line-height: 1.1; margin-top: 6px;
+        font-variant-numeric: tabular-nums; letter-spacing: -0.015em;
+        white-space: nowrap;
+      }
+      .card .value .unit { font-size: 15px; font-weight: 600; color: var(--muted); }
+      .card .hint { color: var(--muted); font-size: 13px; margin-top: 4px; line-height: 1.4; }
+      .card.accent-teal .value { color: var(--teal); }
+      .finger-state.yes { color: var(--green); }
+      .finger-state.no { color: var(--muted); }
 
-client.on("message", (topic, payload) => {
-  const text = payload.toString();
-  if (topic === TOPIC_STATUS) {
-    statusEl.textContent = "Device status: " + text;
-    return;
-  }
-  if (topic === TOPIC_FALL) {
-    document.getElementById("fall").style.display =
-      text === "FALL_DETECTED" ? "block" : "none";
-    return;
-  }
-  if (topic === TOPIC_DATA) {
-    try {
-      const d = JSON.parse(text);
-      document.getElementById("hr").textContent = d.hr > 0 ? d.hr : "--";
-      document.getElementById("spo2").textContent = d.spo2 > 0 ? d.spo2 : "--";
-      document.getElementById("skin").textContent = d.finger ? d.skin.toFixed(1) : "--";
-      document.getElementById("room").textContent = d.room.toFixed(1);
-      document.getElementById("accel").textContent = d.accel_g.toFixed(2);
-      document.getElementById("finger").textContent = d.finger ? "Yes" : "No";
-      document.getElementById("fall").style.display = d.fall ? "block" : "none";
-      statusEl.textContent = "Live MQTT data, updated " + new Date().toLocaleTimeString();
-      hrHistory.push(d.hr);
-      if (hrHistory.length > 120) hrHistory.shift();
+      .chart-card { margin-top: 14px; }
+      .chart-head {
+        display: flex; align-items: baseline; justify-content: space-between;
+        gap: 12px; flex-wrap: wrap;
+      }
+      .chart-range { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+      .chart-wrap { position: relative; margin-top: 10px; }
+      canvas#chart { display: block; width: 100%; height: 190px; }
+      .chart-empty {
+        position: absolute; inset: 0; display: grid; place-items: center;
+        color: var(--muted); font-size: 14px; text-align: center; padding: 0 24px;
+      }
+      .chart-empty.hide { display: none; }
+      .chart-axis {
+        display: flex; justify-content: space-between; color: var(--muted);
+        font-size: 12px; margin-top: 6px; font-variant-numeric: tabular-nums;
+      }
+
+      .foot {
+        margin-top: 18px; color: var(--muted); font-size: 13px; line-height: 1.6;
+      }
+      .foot code {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 12px; background: var(--surface-2); border: 1px solid var(--line);
+        border-radius: 6px; padding: 1px 5px; word-break: break-all;
+      }
+      .stale-note {
+        display: none; margin-top: 14px; padding: 13px 16px;
+        background: var(--amber-soft); color: var(--amber);
+        border-radius: var(--radius); font-size: 14.5px; font-weight: 600; line-height: 1.45;
+      }
+      .stale-note.show { display: block; }
+
+    </style>
+  </head>
+  <body>
+    <main class="app">
+      <header class="page-head">
+        <h1>Wireless Health Monitor</h1>
+        <p>Live heart rate, SpO2, temperature, motion and fall alert from the ESP32 prototype.</p>
+      </header>
+      <section class="status-bar" aria-live="polite">
+        <div class="status-main">
+          <span class="dot pulsing" id="status-dot"></span>
+          <span id="status-text">Connecting to MQTT broker...</span>
+        </div>
+        <span class="device-chip" id="device-chip">Device: unknown</span>
+        <div class="status-meta">
+          Last update: <b id="last-update">not yet</b>
+          <span id="last-ago"></span>
+        </div>
+      </section>
+
+      <section class="fall-banner" id="fall-banner" role="alert">
+        <div class="fall-title">FALL DETECTED</div>
+        <div class="fall-sub">Check the person now. The buzzer and red LED on the device are also sounding.</div>
+      </section>
+
+      <div class="stale-note" id="stale-note"></div>
+
+      <section class="hero">
+        <div class="hero-reading">
+          <div class="label">Heart rate</div>
+          <div class="hero-value"><span data-field="hr">--</span> <span class="unit">bpm</span></div>
+          <div class="hero-note" id="hr-note">Waiting for the first reading. Place a finger on the sensor.</div>
+        </div>
+        <div class="pulse-heart" id="pulse-heart" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.9-10-9.3C.4 8.6 2.3 5 5.7 5c2 0 3.4 1.1 4.3 2.4h4C15 6.1 16.4 5 18.3 5c3.4 0 5.3 3.6 3.7 6.7C19.5 16.1 12 21 12 21z" transform="scale(0.92) translate(1 0)"/></svg>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="card accent-teal">
+          <div class="label">SpO2</div>
+          <div class="value"><span data-field="spo2">--</span> <span class="unit">%</span></div>
+          <div class="hint">Blood oxygen estimate</div>
+        </div>
+        <div class="card">
+          <div class="label">Skin temp</div>
+          <div class="value"><span data-field="skin">--</span> <span class="unit">&deg;C</span></div>
+          <div class="hint">MLX90614 sensor</div>
+        </div>
+        <div class="card">
+          <div class="label">Room temp</div>
+          <div class="value"><span data-field="room">--</span> <span class="unit">&deg;C</span></div>
+          <div class="hint">Ambient reference</div>
+        </div>
+        <div class="card">
+          <div class="label">Acceleration</div>
+          <div class="value"><span data-field="accel">--</span> <span class="unit">g</span></div>
+          <div class="hint">MPU6050 motion sensor</div>
+        </div>
+        <div class="card">
+          <div class="label">Finger</div>
+          <div class="value finger-state" data-field="finger">--</div>
+          <div class="hint">On the pulse sensor</div>
+        </div>
+        <div class="card">
+          <div class="label">Fall state</div>
+          <div class="value" data-field="fallstate">--</div>
+          <div class="hint">Alert output state</div>
+        </div>
+      </section>
+
+      <section class="card chart-card">
+        <div class="chart-head">
+          <div class="label">Heart rate history</div>
+          <div class="chart-range" id="chart-range">Last 120 seconds</div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="chart"></canvas>
+          <div class="chart-empty" id="chart-empty">The chart fills in as readings arrive, one point per second.</div>
+        </div>
+        <div class="chart-axis"><span>120 s ago</span><span>60 s ago</span><span>now</span></div>
+      </section>
+
+      <p class="foot">
+        Live over MQTT from device <code>sujeewa-health-7f3a</code> via
+        <code>broker.hivemq.com</code>. This page works on normal internet or mobile data.
+        You do not need to join the ESP32 HealthMonitor WiFi network.<br />
+        Educational prototype, not a medical device.
+      </p>
+    </main>
+
+
+    <script>
+      // Same broker, device id and topics as the ESP32 firmware and the
+      // original mqtt-dashboard.html. No firmware change is needed.
+      var DEVICE_ID = "sujeewa-health-7f3a";
+      var BROKER_URL = "wss://broker.hivemq.com:8884/mqtt";
+      var TOPIC_DATA = "healthmonitor/" + DEVICE_ID + "/data";
+      var TOPIC_FALL = "healthmonitor/" + DEVICE_ID + "/fall";
+      var TOPIC_STATUS = "healthmonitor/" + DEVICE_ID + "/status";
+
+      var statusText = document.getElementById("status-text");
+      var statusDot = document.getElementById("status-dot");
+      var deviceChip = document.getElementById("device-chip");
+      var lastUpdateEl = document.getElementById("last-update");
+      var lastAgoEl = document.getElementById("last-ago");
+      var staleNote = document.getElementById("stale-note");
+      var fallBanner = document.getElementById("fall-banner");
+      var hrNote = document.getElementById("hr-note");
+      var pulseHeart = document.getElementById("pulse-heart");
+      var chartEmpty = document.getElementById("chart-empty");
+      var chartRange = document.getElementById("chart-range");
+
+      var hrHistory = [];
+      var lastDataAt = null;
+      var brokerConnected = false;
+      var fallActive = false;
+
+      function setField(name, text) {
+        var nodes = document.querySelectorAll('[data-field="' + name + '"]');
+        for (var i = 0; i < nodes.length; i++) nodes[i].textContent = text;
+      }
+
+      function setStatus(text, state) {
+        statusText.textContent = text;
+        statusDot.className = "dot" + (state === "live" ? " live" : state === "down" ? " down" : " pulsing");
+      }
+
+      function setFall(active) {
+        fallActive = !!active;
+        fallBanner.className = "fall-banner" + (fallActive ? " show" : "");
+        setField("fallstate", fallActive ? "FALL" : "Normal");
+        var nodes = document.querySelectorAll('[data-field="fallstate"]');
+        for (var i = 0; i < nodes.length; i++) {
+          nodes[i].style.color = fallActive ? "var(--red)" : "var(--green)";
+        }
+      }
+
+      function fmt(value, digits) {
+        var n = Number(value);
+        return isFinite(n) ? n.toFixed(digits) : "--";
+      }
+
+      function drawChart() {
+        var canvas = document.getElementById("chart");
+        if (!canvas || !canvas.clientWidth) return;
+        var dpr = window.devicePixelRatio || 1;
+        var w = canvas.clientWidth, h = canvas.clientHeight;
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        var ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        var styles = getComputedStyle(document.documentElement);
+        var lineColor = styles.getPropertyValue("--line").trim() || "#d5e0e7";
+        var mutedColor = styles.getPropertyValue("--muted").trim() || "#5b7182";
+        var greenColor = styles.getPropertyValue("--green").trim() || "#178a50";
+
+        var values = hrHistory.filter(function (v) { return v > 0; });
+        var min = 50, max = 110;
+        if (values.length) {
+          min = Math.min.apply(null, values.concat([50]));
+          max = Math.max.apply(null, values.concat([110]));
+        }
+        var padL = 34, padR = 8, padT = 10, padB = 8;
+        var plotW = w - padL - padR, plotH = h - padT - padB;
+        function yFor(v) { return padT + (1 - (v - min) / (max - min)) * plotH; }
+
+        ctx.strokeStyle = lineColor;
+        ctx.lineWidth = 1;
+        ctx.fillStyle = mutedColor;
+        ctx.font = "11px system-ui, sans-serif";
+        ctx.textAlign = "right";
+        for (var i = 0; i <= 3; i++) {
+          var v = min + (max - min) * i / 3;
+          var y = yFor(v);
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(w - padR, y);
+          ctx.stroke();
+          ctx.fillText(String(Math.round(v)), padL - 6, y + 4);
+        }
+
+        if (values.length < 2) {
+          chartEmpty.className = "chart-empty";
+          chartRange.textContent = "Last 120 seconds";
+          return;
+        }
+        chartEmpty.className = "chart-empty hide";
+        chartRange.textContent = "Last 120 seconds, range " +
+          Math.min.apply(null, values) + " to " + Math.max.apply(null, values) + " bpm";
+
+        // Area fill under the line.
+        ctx.beginPath();
+        var started = false;
+        hrHistory.forEach(function (v, idx) {
+          if (v <= 0) return;
+          var x = padL + (idx / 119) * plotW;
+          var y = yFor(v);
+          if (!started || hrHistory[idx - 1] <= 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+          started = true;
+        });
+        ctx.strokeStyle = greenColor;
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        // Latest point marker.
+        for (var j = hrHistory.length - 1; j >= 0; j--) {
+          if (hrHistory[j] > 0) {
+            var lx = padL + (j / 119) * plotW;
+            var ly = yFor(hrHistory[j]);
+            ctx.beginPath();
+            ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+            ctx.fillStyle = greenColor;
+            ctx.fill();
+            break;
+          }
+        }
+      }
+
+      window.addEventListener("resize", drawChart);
       drawChart();
-    } catch (e) {}
-  }
-});
-</script>
-</body>
+
+      // Freshness ticker: seconds since last data, plus a stale warning.
+      setInterval(function () {
+        if (!lastDataAt) return;
+        var secs = Math.round((Date.now() - lastDataAt) / 1000);
+        lastAgoEl.textContent = secs <= 1 ? "(just now)" : "(" + secs + " s ago)";
+        if (secs >= 10 && brokerConnected) {
+          staleNote.textContent = "No new data for " + secs +
+            " seconds. Check that the ESP32 is powered and connected to your home WiFi.";
+          staleNote.className = "stale-note show";
+        } else {
+          staleNote.className = "stale-note";
+        }
+      }, 1000);
+
+      if (typeof mqtt === "undefined") {
+        setStatus("Could not load the MQTT library. Check your internet connection and reload.", "down");
+      } else {
+        var client = mqtt.connect(BROKER_URL, {
+          clientId: "health-dashboard-" + Math.random().toString(16).slice(2, 10),
+          clean: true,
+          reconnectPeriod: 3000,
+          connectTimeout: 15000
+        });
+
+        client.on("connect", function () {
+          brokerConnected = true;
+          setStatus("Connected to MQTT broker, waiting for device data...", "waiting");
+          client.subscribe([TOPIC_DATA, TOPIC_FALL, TOPIC_STATUS]);
+        });
+        client.on("reconnect", function () {
+          brokerConnected = false;
+          setStatus("Reconnecting to MQTT broker...", "waiting");
+        });
+        client.on("offline", function () {
+          brokerConnected = false;
+          setStatus("Offline. Check your phone internet connection.", "down");
+        });
+        client.on("error", function (err) {
+          setStatus("MQTT error: " + (err && err.message ? err.message : "connection failed"), "down");
+        });
+
+        client.on("message", function (topic, payload) {
+          var text = payload.toString();
+
+          if (topic === TOPIC_STATUS) {
+            var s = text.trim().toLowerCase();
+            if (s.indexOf("online") !== -1) {
+              deviceChip.textContent = "Device: online";
+              deviceChip.className = "device-chip online";
+            } else if (s.indexOf("offline") !== -1) {
+              deviceChip.textContent = "Device: offline";
+              deviceChip.className = "device-chip offline";
+            } else {
+              deviceChip.textContent = "Device: " + text;
+              deviceChip.className = "device-chip";
+            }
+            return;
+          }
+
+          if (topic === TOPIC_FALL) {
+            setFall(text.indexOf("FALL_DETECTED") !== -1);
+            return;
+          }
+
+          if (topic === TOPIC_DATA) {
+            var d;
+            try { d = JSON.parse(text); } catch (e) { return; }
+
+            var hr = Number(d.hr);
+            var spo2 = Number(d.spo2);
+            setField("hr", hr > 0 ? String(Math.round(hr)) : "--");
+            setField("spo2", spo2 > 0 ? String(Math.round(spo2)) : "--");
+            // Without a finger, the MLX90614 object reading is room or
+            // object temperature, not skin, so show dashes instead.
+            setField("skin", d.finger ? fmt(d.skin, 1) : "--");
+            setField("room", fmt(d.room, 1));
+            setField("accel", fmt(d.accel_g, 2));
+            setField("finger", d.finger ? "Yes" : "No");
+
+            var fingerNodes = document.querySelectorAll('[data-field="finger"]');
+            for (var i = 0; i < fingerNodes.length; i++) {
+              if (fingerNodes[i].classList.contains("finger-state")) {
+                fingerNodes[i].className = "value finger-state " + (d.finger ? "yes" : "no");
+              }
+            }
+
+            if (hr > 0) {
+              hrNote.textContent = d.finger
+                ? "Finger detected. Green LED on the device blinks at this rate."
+                : "Reading held from the sensor.";
+              pulseHeart.className = "pulse-heart beating";
+              var beat = pulseHeart.querySelector("svg");
+              if (beat) beat.style.animationDuration = (60 / hr).toFixed(2) + "s";
+            } else {
+              hrNote.textContent = "No pulse reading yet. Place a finger flat on the sensor and keep still.";
+              pulseHeart.className = "pulse-heart";
+            }
+
+            setFall(!!d.fall);
+            deviceChip.textContent = "Device: online";
+            deviceChip.className = "device-chip online";
+
+            lastDataAt = Date.now();
+            lastUpdateEl.textContent = new Date().toLocaleTimeString();
+            lastAgoEl.textContent = "(just now)";
+            staleNote.className = "stale-note";
+            setStatus("Live MQTT data", "live");
+
+            hrHistory.push(hr > 0 ? Math.round(hr) : 0);
+            if (hrHistory.length > 120) hrHistory.shift();
+            drawChart();
+          }
+        });
+      }
+    </script>
+  </body>
 </html>
